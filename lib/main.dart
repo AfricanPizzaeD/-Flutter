@@ -322,4 +322,3 @@ class ResultScreen extends StatelessWidget {
     );
   }
 }
-
