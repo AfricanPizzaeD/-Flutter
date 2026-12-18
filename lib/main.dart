@@ -1,9 +1,147 @@
 import 'dart:math';
-import 'package:flutter/material.dart';
 
-void main() {
-  runApp(const MyApp());
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+/// Гравитационная постоянная, м³/(кг·с²)
+const double kGravitationalConstant = 6.67430e-11;
+
+void main() => runApp(const MyApp());
+
+
+
+/// Базовый sealed-класс состояний — гарантирует исчерпывающий switch.
+sealed class CosmicVelocityState {
+  const CosmicVelocityState();
 }
+
+/// Состояние экрана ввода: содержит ошибки валидации и «черновые» значения.
+class CosmicVelocityInput extends CosmicVelocityState {
+  final String? massError;
+  final String? radiusError;
+  final String? consentError;
+
+  /// Значения, которыми нужно предзаполнить поля при (пере)создании формы
+  /// (например, после возврата с экрана результата).
+  final String initialMassText;
+  final String initialRadiusText;
+  final bool initialConsent;
+
+  const CosmicVelocityInput({
+    this.massError,
+    this.radiusError,
+    this.consentError,
+    this.initialMassText = '',
+    this.initialRadiusText = '',
+    this.initialConsent = false,
+  });
+
+  bool get hasErrors =>
+      massError != null || radiusError != null || consentError != null;
+}
+
+/// Состояние экрана результата — хранит исходные данные и вычисленную скорость.
+class CosmicVelocityResult extends CosmicVelocityState {
+  /// Масса небесного тела, кг
+  final double mass;
+
+  /// Радиус небесного тела, м
+  final double radius;
+
+  /// Первая космическая скорость, м/с
+  final double velocity;
+
+  /// Исходные тексты полей (для возврата к форме без потери ввода).
+  final String massText;
+  final String radiusText;
+  final bool consent;
+
+  const CosmicVelocityResult({
+    required this.mass,
+    required this.radius,
+    required this.velocity,
+    required this.massText,
+    required this.radiusText,
+    required this.consent,
+  });
+}
+
+// =============================================================================
+// КУБИТ — вся логика: валидация, расчёт, смена «экранов» через состояния
+// =============================================================================
+
+class CosmicVelocityCubit extends Cubit<CosmicVelocityState> {
+  CosmicVelocityCubit() : super(const CosmicVelocityInput());
+
+  /// Валидирует входные данные и либо эмитит Input с ошибками,
+  /// либо Result с вычисленной первой космической скоростью.
+  void calculate({
+    required String massText,
+    required String radiusText,
+    required bool consent,
+  }) {
+    final mass = _parsePositive(massText);
+    final radius = _parsePositive(radiusText);
+
+    final massError = mass == null
+        ? (massText.trim().isEmpty
+            ? 'Введите массу'
+            : 'Введите корректное положительное число')
+        : null;
+    final radiusError = radius == null
+        ? (radiusText.trim().isEmpty
+            ? 'Введите радиус'
+            : 'Введите корректное положительное число')
+        : null;
+    final consentError =
+        consent ? null : 'Необходимо согласие на обработку данных';
+
+    if (massError != null || radiusError != null || consentError != null) {
+      emit(CosmicVelocityInput(
+        massError: massError,
+        radiusError: radiusError,
+        consentError: consentError,
+        initialMassText: massText,
+        initialRadiusText: radiusText,
+        initialConsent: consent,
+      ));
+      return;
+    }
+
+    // v = sqrt(G * M / R)
+    final velocity = sqrt(kGravitationalConstant * mass! / radius!);
+
+    emit(CosmicVelocityResult(
+      mass: mass,
+      radius: radius,
+      velocity: velocity,
+      massText: massText,
+      radiusText: radiusText,
+      consent: consent,
+    ));
+  }
+
+  /// Возврат с экрана результата к форме с сохранением введённых значений.
+  void backToInput() {
+    final s = state;
+    if (s is CosmicVelocityResult) {
+      emit(CosmicVelocityInput(
+        initialMassText: s.massText,
+        initialRadiusText: s.radiusText,
+        initialConsent: s.consent,
+      ));
+    }
+  }
+
+  double? _parsePositive(String text) {
+    final t = text.trim().replaceAll(',', '.');
+    if (t.isEmpty) return null;
+    final v = double.tryParse(t);
+    if (v == null || !v.isFinite || v <= 0) return null;
+    return v;
+  }
+}
+
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -11,35 +149,63 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Первая космическая скорость',
+      title: 'Калькулятор первой космической скорости',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-        useMaterial3: true,
+        colorSchemeSeed: Colors.indigo, 
+        useMaterial3: true),
+      home: BlocProvider(
+        create: (_) => CosmicVelocityCubit(),
+        child: const CosmicVelocityPage(),
       ),
-      home: const InputScreen(),
     );
   }
 }
 
-/// Первый экран: ввод данных и валидация
-class InputScreen extends StatefulWidget {
-  const InputScreen({super.key});
+/// Один Scaffold. «Экран» выбирается по типу состояния — без Navigator.
+class CosmicVelocityPage extends StatelessWidget {
+  const CosmicVelocityPage({super.key});
 
   @override
-  State<InputScreen> createState() => _InputScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Калькулятор первой космической скорости')),
+      body: SafeArea(
+        child: BlocBuilder<CosmicVelocityCubit, CosmicVelocityState>(
+          builder: (context, state) => switch (state) {
+            CosmicVelocityInput() => _InputView(state: state),
+            CosmicVelocityResult() => _ResultView(state: state),
+          },
+        ),
+      ),
+    );
+  }
 }
 
-class _InputScreenState extends State<InputScreen> {
-  final _formKey = GlobalKey<FormState>();
 
-  
-  final _massController = TextEditingController();
-  final _radiusController = TextEditingController();
+// Форма ввода
+class _InputView extends StatefulWidget {
+  final CosmicVelocityInput state;
 
-  // чек-бокс
-  bool _isAgreed = false;
-  bool _showCheckboxError = false;
+  const _InputView({super.key, required this.state});
+
+  @override
+  State<_InputView> createState() => _InputViewState();
+}
+
+class _InputViewState extends State<_InputView> {
+  late final TextEditingController _massController;
+  late final TextEditingController _radiusController;
+  late bool _consent;
+
+  @override
+  void initState() {
+    super.initState();
+    _massController = TextEditingController(text: widget.state.initialMassText);
+    _radiusController =
+        TextEditingController(text: widget.state.initialRadiusText);
+    _consent = widget.state.initialConsent;
+  }
 
   @override
   void dispose() {
@@ -48,276 +214,163 @@ class _InputScreenState extends State<InputScreen> {
     super.dispose();
   }
 
-  // Валидатор числовых полей
-  String? _validatePositiveNumber(String? value, String fieldName) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Введите $fieldName';
-    }
-    final normalized = value.trim().replaceAll(',', '.');
-    final number = double.tryParse(normalized);
-
-    if (number == null) {
-      return 'Некорректный формат числа';
-    }
-    if (number <= 0 || number.isNaN || number.isInfinite) {
-      return 'Значение должно быть больше нуля';
-    }
-    return null;
-  }
-
-  // Обработка нажатия на кнопку расчёта
   void _onCalculatePressed() {
-  
-    final isFormValid = _formKey.currentState?.validate() ?? false;
-
-    
-    setState(() {
-      _showCheckboxError = !_isAgreed;
-    });
-
-    
-    if (isFormValid && _isAgreed) {
-      final mass = double.parse(_massController.text.trim().replaceAll(',', '.'));
-      final radius = double.parse(_radiusController.text.trim().replaceAll(',', '.'));
-
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => ResultScreen(
-            mass: mass,
-            radius: radius,
-          ),
-        ),
-      );
-    }
-  }
-
-
-  void _fillEarthData() {
-    setState(() {
-      _massController.text = '5.972e24';
-      _radiusController.text = '6371000';
-    });
+    context.read<CosmicVelocityCubit>().calculate(
+          massText: _massController.text,
+          radiusText: _radiusController.text,
+          consent: _consent,
+        );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Параметры небесного тела'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Введите характеристики небесного тела для расчёта первой космической скорости:',
-                style: TextStyle(fontSize: 16),
-              ),
-              const SizedBox(height: 20),
+    final error = Theme.of(context).colorScheme.error;
 
-              // Поле ввода массы
-              TextFormField(
-                controller: _massController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Масса небесного тела (кг)',
-                  hintText: 'Например: 5.972e24',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.scale),
-                ),
-                validator: (value) => _validatePositiveNumber(value, 'массу'),
-              ),
-              const SizedBox(height: 16),
-
-              // Поле ввода радиуса
-              TextFormField(
-                controller: _radiusController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Радиус небесного тела (м)',
-                  hintText: 'Например: 6371000',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.public),
-                ),
-                validator: (value) => _validatePositiveNumber(value, 'радиус'),
-              ),
-              const SizedBox(height: 8),
-
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _fillEarthData,
-                  icon: const Icon(Icons.auto_fix_high, size: 18),
-                  label: const Text('Подставить параметры Земли'),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Чек-бокс согласия на обработку данных
-              Container(
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: _showCheckboxError ? Colors.red : Colors.grey.shade400,
-                    width: _showCheckboxError ? 1.5 : 1.0,
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: CheckboxListTile(
-                  value: _isAgreed,
-                  onChanged: (bool? value) {
-                    setState(() {
-                      _isAgreed = value ?? false;
-                      if (_isAgreed) {
-                        _showCheckboxError = false;
-                      }
-                    });
-                  },
-                  title: const Text(
-                    'Я согласен на обработку введённых данных',
-                    style: TextStyle(fontSize: 14),
-                  ),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-              ),
-
-              if (_showCheckboxError)
-                const Padding(
-                  padding: EdgeInsets.only(top: 6.0, left: 12.0),
-                  child: Text(
-                    'Необходимо дать согласие на обработку данных',
-                    style: TextStyle(color: Colors.red, fontSize: 12),
-                  ),
-                ),
-
-              const SizedBox(height: 28),
-
-              // Кнопка перехода и расчёта
-              FilledButton(
-                onPressed: _onCalculatePressed,
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                child: const Text(
-                  'Рассчитать скорость',
-                  style: TextStyle(fontSize: 16),
-                ),
-              ),
-            ],
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            controller: _massController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.next,
+            decoration: InputDecoration(
+              labelText: 'Масса небесного тела',
+              suffixText: 'кг',
+              helperText: 'Например: 5.972e24 (Земля)',
+              border: const OutlineInputBorder(),
+              prefixIcon: const Icon(Icons.public),
+              errorText: widget.state.massError,
+            ),
           ),
-        ),
+          const SizedBox(height: 16),
+
+          TextFormField(
+            controller: _radiusController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            decoration: InputDecoration(
+              labelText: 'Радиус небесного тела',
+              suffixText: 'м',
+              helperText: 'Например: 6.371e6 (Земля)',
+              border: const OutlineInputBorder(),
+              prefixIcon: const Icon(Icons.circle_outlined),
+              errorText: widget.state.radiusError,
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          CheckboxListTile(
+            value: _consent,
+            onChanged: (v) => setState(() => _consent = v ?? false),
+            title: const Text('Согласен на обработку данных'),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            activeColor: Theme.of(context).colorScheme.primary,
+          ),
+          if (widget.state.consentError != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(
+                widget.state.consentError!,
+                style: TextStyle(color: error, fontSize: 12),
+              ),
+            ),
+
+          const SizedBox(height: 24),
+
+          FilledButton.icon(
+            onPressed: _onCalculatePressed,
+            icon: const Icon(Icons.calculate),
+            label: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Рассчитать'),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-// Второй экран: расчёт и отображение результатов
-class ResultScreen extends StatelessWidget {
-  final double mass;
-  final double radius;
 
-  // Гравитационная постоянная G (м³·кг⁻¹·с⁻²)
-  static const double gravitationalConstant = 6.67430e-11;
+// Виджет с результатами
 
-  const ResultScreen({
-    super.key,
-    required this.mass,
-    required this.radius,
-  });
+class _ResultView extends StatelessWidget {
+  final CosmicVelocityResult state;
 
-  // Расчёт первой космической скорости в м/с
-  double _calculateFirstCosmicVelocity() {
-    return sqrt((gravitationalConstant * mass) / radius);
-  }
+  const _ResultView({super.key, required this.state});
 
   @override
   Widget build(BuildContext context) {
-    final velocityMetersPerSec = _calculateFirstCosmicVelocity();
-    final velocityKmPerSec = velocityMetersPerSec / 1000;
+    final v = state.velocity;
+    final vKm = v / 1000;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Результат расчёта'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Card(
-              elevation: 2,
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Переданные параметры:',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const Divider(),
-                    const SizedBox(height: 8),
-                    Text('Масса (M): ${mass.toStringAsExponential(3)} кг'),
-                    const SizedBox(height: 6),
-                    Text('Радиус (R): ${radius.toStringAsExponential(3)} м'),
-                  ],
-                ),
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Исходные данные',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Масса:  ${state.mass.toStringAsExponential(4)} кг'),
+                  Text('Радиус: ${state.radius.toStringAsExponential(4)} м'),
+                ],
               ),
             ),
-            const SizedBox(height: 24),
-            Card(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              elevation: 3,
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
-                child: Column(
-                  children: [
-                    const Text(
-                      'Первая космическая скорость:',
-                      style: TextStyle(fontSize: 16),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '${velocityKmPerSec.toStringAsFixed(2)} км/с',
-                      style: TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '(${velocityMetersPerSec.toStringAsFixed(1)} м/с)',
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                  ],
-                ),
+          ),
+          const SizedBox(height: 16),
+
+          Card(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Первая космическая скорость',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${v.toStringAsFixed(2)} м/с',
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    '= ${vKm.toStringAsFixed(2)} км/с',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ],
               ),
             ),
-            const Spacer(),
-            OutlinedButton.icon(
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.arrow_back),
-              label: const Text('Вернуться к вводу данных'),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
+          ),
+
+          const Spacer(),
+
+          OutlinedButton.icon(
+            onPressed: () =>
+                context.read<CosmicVelocityCubit>().backToInput(),
+            icon: const Icon(Icons.arrow_back),
+            label: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Назад'),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
