@@ -29,12 +29,10 @@ environment:
 # versions available, run `flutter pub outdated`.
 dependencies:
   flutter:
-    sdk: flutter
-    
-  flutter_bloc: ^9.0.0
-  sqflite: ^2.4.0
-  path: ^1.9.0
-  shared_preferences: ^2.3.0
+    sdk: flutter    
+  flutter_bloc: ^9.1.1
+  http: ^1.4.0
+  equatable: ^2.0.7
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.

@@ -1,12 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import '../screens/cat_screen.dart';
 
-import 'cubit/calculator_cubit.dart';
-import 'screens/calculator_screen.dart';
-
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-
+void main() {
   runApp(const MyApp());
 }
 
@@ -15,17 +10,13 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => CalculatorCubit(),
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'Калькулятор первой космической скорости',
-        theme: ThemeData(
-          primarySwatch: Colors.deepPurple,
-          useMaterial3: true,
-        ),
-        home: const CalculatorScreen(),
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: Colors.deepPurple,
       ),
+      home: const CatScreen(),
     );
   }
 }
